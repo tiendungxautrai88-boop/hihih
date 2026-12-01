@@ -1,0 +1,2058 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduSuite 3-in-1 — EduGuard AI • Học Bài 2 Cột • Phòng Họp Meet Riêng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase Compat SDK (Auth + Firestore + Realtime Database cho đồng bộ phòng Meet & Đề thi) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <!-- PeerJS WebRTC cho kết nối Video/Audio đa điểm qua mã phòng -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    /* Top Bar 3-in-1 */
+    #edusuite-top-bar {
+      height: 48px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 99990;
+    }
+    .es-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .es-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+    }
+    .es-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .es-btn {
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #cbd5e1;
+      padding: 5px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .es-btn:hover { background: #334155; color: #ffffff; }
+    .es-btn.active {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
+    }
+
+    /* Rainbow Ribbon */
+    .rainbow-bar {
+      background: linear-gradient(90deg, #ef4444, #f97316, #eab308, #10b981, #06b6d4, #6366f1, #d946ef);
+    }
+
+    /* Anti-Cheat Protection Styles */
+    body.ac-protected {
+      -webkit-user-select: none !important;
+      user-select: none !important;
+    }
+    body.ac-protected input,
+    body.ac-protected textarea {
+      -webkit-user-select: text !important;
+      user-select: text !important;
+    }
+    body.ac-blurred > *:not(#ac-warning-modal):not(#ac-blackout-curtain):not(#ac-camera-pip):not(#toastContainer) {
+      filter: blur(24px) !important;
+      opacity: 0.06 !important;
+      pointer-events: none !important;
+    }
+    #ac-blackout-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: 99997;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 80%);
+      color: #f8fafc;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 14px;
+      text-align: center;
+      padding: 24px;
+    }
+    #ac-blackout-curtain.active { display: flex !important; }
+
+    /* Camera PiP Window */
+    #ac-camera-pip {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      z-index: 99992;
+      width: 176px;
+      height: 132px;
+      border-radius: 14px;
+      background: #0f172a;
+      border: 2px solid #10b981;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
+      display: none;
+      overflow: hidden;
+    }
+    #ac-camera-pip.cam-alert { border-color: #ef4444 !important; }
+    #ac-camera-pip video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    #ac-camera-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      z-index: 3;
+      background: rgba(5, 150, 105, 0.92);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    #ac-camera-badge.badge-danger { background: rgba(220, 38, 38, 0.95) !important; }
+
+    /* Meet Video Grid */
+    .meet-video-tile {
+      position: relative;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      overflow: hidden;
+      aspect-ratio: 16 / 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .meet-video-tile video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .meet-video-tile.local-mirror video {
+      transform: scaleX(-1);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP NAVIGATION BAR 3-IN-1 -->
+  <div id="edusuite-top-bar">
+    <div class="es-brand">
+      <span class="es-dot"></span>
+      <span>EduSuite 3-in-1</span>
+      <span class="hidden md:inline text-slate-400 font-semibold text-xs">• 0-iframe • Đủ quyền Cam/Mic/Chia sẻ MH</span>
+    </div>
+    <nav class="es-nav" aria-label="Chuyển phân hệ">
+      <button type="button" data-suite-app="eduguard" onclick="switchSuiteApp('eduguard')" class="es-btn active">
+        1. Khảo Thí EduGuard AI (∞ Câu)
+      </button>
+      <button type="button" data-suite-app="learning" onclick="switchSuiteApp('learning')" class="es-btn">
+        2. Học Bài 2 Cột & Tạo Đề Nhanh
+      </button>
+      <button type="button" data-suite-app="edumeet" onclick="switchSuiteApp('edumeet')" class="es-btn">
+        3. Phòng Họp Video & Meet Riêng
+      </button>
+    </nav>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[99999] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- ANTI-CHEAT OVERLAYS (SENTINELEYE v4.0 — GIỮ NGUYÊN CƠ CHẾ BẢO VỆ)      -->
+  <!-- ===================================================================== -->
+  <div id="ac-blackout-curtain">
+    <div class="w-16 h-16 rounded-2xl bg-rose-600/20 border border-rose-500/40 text-rose-400 flex items-center justify-center text-3xl">
+      <i class="fa-solid fa-eye-slash"></i>
+    </div>
+    <h3 class="text-xl font-extrabold text-white">MÀN HÌNH ĐÃ TỰ ĐỘNG KHÓA BẢO MẬT</h3>
+    <p id="ac-blackout-reason" class="text-sm text-slate-300 max-w-md">
+      Phát hiện thao tác rời màn hình, chuyển tab hoặc mất tiêu điểm cửa sổ bài thi.
+    </p>
+  </div>
+
+  <!-- Camera Proctoring PiP -->
+  <div id="ac-camera-pip">
+    <video id="ac-camera-video" autoplay playsinline muted></video>
+    <canvas id="ac-camera-canvas" width="160" height="120" class="hidden"></canvas>
+    <div id="ac-camera-badge">
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping"></span>
+      <span id="ac-camera-badge-txt">GIÁM SÁT AI</span>
+    </div>
+  </div>
+
+  <!-- Student Integrity Pledge Modal -->
+  <div id="ac-student-gate-modal" class="fixed inset-0 z-[99994] hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-slate-200">
+      <div class="h-1.5 w-full rainbow-bar"></div>
+      <div class="p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow">
+              <i class="fa-solid fa-file-signature"></i>
+            </div>
+            <div>
+              <h3 class="text-lg font-extrabold text-slate-900">Bản Cam Kết Danh Dự & Quy Chế Phòng Thi</h3>
+              <p class="text-xs text-slate-500">Xác nhận thông tin thí sinh và đồng ý đủ 3 điều khoản bắt buộc trước khi mở đề.</p>
+            </div>
+          </div>
+          <span id="acPledgeProgressBadge" class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold shrink-0">
+            Đã đồng ý: 0/3
+          </span>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Họ và tên thí sinh *</label>
+              <input id="acGateNameInput" type="text" placeholder="Nhập họ tên..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Lớp / Mã số *</label>
+              <input id="acGateClassInput" type="text" placeholder="VD: 12A1" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Thời gian thi (phút) *</label>
+              <input id="acGateDurationSelect" type="number" min="1" max="300" value="45" class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-xs font-bold text-indigo-950" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
+            <span>Đề thi: <strong id="acGateExamTitle" class="text-slate-900">---</strong></span>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-indigo-800">
+              <input id="acRequireCamToggle" type="checkbox" checked class="rounded accent-indigo-600" />
+              <span>Bật Camera AI (Bỏ tích nếu máy không có Webcam)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 cursor-pointer font-bold text-slate-900">
+            <input id="acPledgeAllCb" type="checkbox" onchange="AntiCheatEngine.togglePledgeAll(this.checked)" class="w-4 h-4 accent-indigo-600" />
+            <span>Đồng ý toàn bộ 3 cam kết quy chế phòng thi SentinelEye</span>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+            <input id="acPledgeCb1" type="checkbox" onchange="AntiCheatEngine.syncPledge()" class="mt-0.5 w-4 h-4 accent-indigo-600" />
+            <span><strong class="text-indigo-700">[Bắt buộc 1]</strong> Tự làm bài độc lập; trước ống kính Camera chỉ có duy nhất 1 mình tôi.</span>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+            <input id="acPledgeCb2" type="checkbox" onchange="AntiCheatEngine.syncPledge()" class="mt-0.5 w-4 h-4 accent-indigo-600" />
+            <span><strong class="text-indigo-700">[Bắt buộc 2]</strong> Không sử dụng điện thoại, tài liệu, không rời khỏi vùng quét Camera.</span>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
+            <input id="acPledgeCb3" type="checkbox" onchange="AntiCheatEngine.syncPledge()" class="mt-0.5 w-4 h-4 accent-indigo-600" />
+            <span><strong class="text-indigo-700">[Bắt buộc 3]</strong> Không chuyển tab, mở AI giải đề hay chụp màn hình; tự động khóa và nộp bài nếu vi phạm đủ 3 lần.</span>
+          </label>
+        </div>
+
+        <div class="flex flex-col gap-2 pt-2">
+          <button type="button" onclick="AntiCheatEngine.enterLockedExam()" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-signature"></i>
+            <span>Xác Nhận Cam Kết & Bắt Đầu Làm Bài</span>
+          </button>
+          <button type="button" onclick="AntiCheatEngine.hideGate()" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs">
+            Đóng tạm để chọn Môn học hoặc Tạo đề mới trước
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Violation Warning Modal -->
+  <div id="ac-warning-modal" class="fixed inset-0 z-[99999] hidden items-center justify-center bg-slate-950/90 backdrop-blur-md p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-rose-500 text-center space-y-4">
+      <div class="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl mx-auto">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <div>
+        <span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-extrabold uppercase">Cảnh báo Giám sát Phòng thi</span>
+        <h3 id="ac-warning-title" class="text-lg font-extrabold text-slate-900 mt-2">Phát Hiện Vi Phạm Quy Chế!</h3>
+        <p id="ac-warning-msg" class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed"></p>
+      </div>
+      <button type="button" onclick="AntiCheatEngine.resumeAfterWarning()" class="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow">
+        Tôi đã hiểu & Quay lại làm bài nghiêm túc
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUITE 1: EDUGUARD AI — KHẢO THÍ & CHỐNG GIAN LẬN (TẠO ĐỀ ∞ CÂU)       -->
+  <!-- ===================================================================== -->
+  <div id="suite-eduguard" class="flex-1 flex flex-col">
+    <!-- Sub Header EduGuard -->
+    <header class="bg-white border-b border-slate-200 sticky top-[48px] z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-base text-slate-900">EduGuard AI</span>
+              <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-200">Unlimited Engine</span>
+            </div>
+            <p class="text-[11px] text-slate-500 hidden sm:block">Khảo thí chống gian lận AI & Sinh đề không giới hạn số câu</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button id="egTabBtn-exam" onclick="switchEgTab('exam')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm">
+            <i class="fa-solid fa-pen-to-square mr-1"></i> Làm bài thi
+          </button>
+          <button id="egTabBtn-manage" onclick="switchEgTab('manage')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900">
+            <i class="fa-solid fa-bolt mr-1"></i> Tạo đề (∞ Câu) & Kho đề
+          </button>
+          <button id="egTabBtn-report" onclick="switchEgTab('report')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900">
+            <i class="fa-solid fa-chart-pie mr-1"></i> Kết quả & Giám sát
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+      <!-- TAB 1.1: EXAM WORKSPACE -->
+      <section id="egView-exam" class="space-y-5">
+        <!-- Control Bar -->
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <i class="fa-regular fa-user text-indigo-600 text-xs"></i>
+                <input id="studentNameInput" type="text" value="Bùi Nguyễn Tiến Dũng" class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none w-40" />
+              </div>
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <i class="fa-solid fa-school text-indigo-600 text-xs"></i>
+                <input id="studentClassInput" type="text" value="FPT Polytechnic" class="bg-transparent text-xs font-medium text-slate-700 focus:outline-none w-28" />
+              </div>
+              <select id="examPresetSelect" onchange="onSelectSavedExam(this.value)" class="bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none max-w-xs"></select>
+            </div>
+
+            <button onclick="switchEgTab('manage')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow flex items-center gap-2">
+              <i class="fa-solid fa-plus"></i> Tạo đề mới (Không giới hạn câu)
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <div class="flex items-center gap-2">
+              <span id="activeExamSubjectBadge" class="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-bold">Tổng hợp</span>
+              <span id="activeExamTitleDisplay" class="text-xs sm:text-sm font-bold text-slate-800">Đề mẫu khởi động</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-2 bg-slate-900 text-white px-3.5 py-1.5 rounded-xl">
+                <i class="fa-regular fa-clock text-amber-400 text-xs"></i>
+                <span id="timerDisplay" class="font-mono font-bold text-sm">45:00</span>
+              </div>
+
+              <button id="acPledgeStatusBadge" onclick="AntiCheatEngine.openGate()" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 flex items-center gap-1.5">
+                <i class="fa-solid fa-file-signature text-rose-600"></i>
+                <span id="acPledgeStatusText">Ký cam kết & Bắt đầu thi</span>
+              </button>
+
+              <span class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-shield-halved"></i> SentinelEye: BẬT
+              </span>
+
+              <button onclick="submitCurrentExam()" class="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow flex items-center gap-1.5">
+                <i class="fa-solid fa-paper-plane"></i> Nộp bài
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Anti-cheat Strip -->
+          <div id="acStatusStrip" class="hidden pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ĐANG GIÁM SÁT PHÒNG THI
+              </span>
+              <span id="acViolationCounterBadge" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                Vi phạm: 0/3
+              </span>
+            </div>
+            <span class="text-[11px] text-slate-600 font-semibold">Khóa chuyển tab • Chống copy • Giám sát Camera AI</span>
+          </div>
+        </div>
+
+        <!-- Question Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="w-full bg-slate-100 h-2">
+              <div id="examProgressBar" class="rainbow-bar h-2 transition-all duration-300" style="width: 5%"></div>
+            </div>
+            <div class="p-6 space-y-5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span id="qNumberBadge" class="px-3 py-1 rounded-lg bg-slate-900 text-white font-bold text-xs">Câu 1 / 20</span>
+                  <span id="qSubjectBadge" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold">Toán học</span>
+                </div>
+                <button onclick="toggleFlagQuestion()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-amber-50 hover:text-amber-700">
+                  <i class="fa-regular fa-bookmark mr-1"></i> Đánh dấu
+                </button>
+              </div>
+
+              <h2 id="qText" class="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed"></h2>
+              <div id="qOptionsContainer" class="space-y-3"></div>
+
+              <div id="qExplanationBox" class="hidden p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-950">
+                <div class="font-bold text-emerald-800 mb-1"><i class="fa-solid fa-lightbulb mr-1"></i> Hướng dẫn giải:</div>
+                <p id="qExplanationText"></p>
+              </div>
+
+              <div class="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <button id="prevQBtn" onclick="navigateQuestion(-1)" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50">
+                  <i class="fa-solid fa-arrow-left mr-1"></i> Câu trước
+                </button>
+                <button onclick="toggleInstantExplanation()" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100">
+                  <i class="fa-regular fa-eye mr-1"></i> Xem gợi ý / Đáp án
+                </button>
+                <button id="nextQBtn" onclick="navigateQuestion(1)" class="px-5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800">
+                  Câu tiếp theo <i class="fa-solid fa-arrow-right ml-1"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Palette -->
+          <div class="lg:col-span-4 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-slate-900"><i class="fa-solid fa-table-cells text-indigo-600 mr-1.5"></i> Bảng câu hỏi</h3>
+              <span id="answeredCounterText" class="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">Đã làm: 0/20</span>
+            </div>
+            <div id="questionPaletteGrid" class="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 max-h-80 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1.2: UNLIMITED EXAM BUILDER (SỬA LỖI CHỈ TẠO ĐƯỢC 5 CÂU) -->
+      <section id="egView-manage" class="hidden space-y-6">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">Trình Tạo Đề Thi Không Giới Hạn Số Câu (Fix Lỗi 5 Câu)</h1>
+          <p class="text-xs text-slate-500 mt-1">Tạo đề 10, 20, 50, 100 hay 500 câu đều được sinh đủ 100% số lượng yêu cầu và đồng bộ ngay sang bài thi & phòng học 2 cột.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Method A: Unlimited Generator -->
+          <div class="lg:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <h2 class="font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-indigo-600 text-white text-xs flex items-center justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+              <span>1. Tạo Đề Tự Động (Không Giới Hạn Số Câu)</span>
+            </h2>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Chọn Môn học *</label>
+                <select id="autoGenSubjectSelect" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50">
+                  <option value="dgnl">Tổng hợp ĐGNL Liên môn</option>
+                  <option value="toan">Toán học</option>
+                  <option value="ly">Vật lí & Điện tử</option>
+                  <option value="hoa">Hóa học</option>
+                  <option value="sinh">Sinh học</option>
+                  <option value="anh">Tiếng Anh</option>
+                  <option value="van">Ngữ văn</option>
+                  <option value="su">Lịch sử</option>
+                  <option value="dia">Địa lí</option>
+                  <option value="gdkt">GDKT & Pháp luật</option>
+                  <option value="tinhoc">Tin học & Tự động hóa</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Dạng câu hỏi</label>
+                <select id="autoGenFormat" class="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs font-bold bg-indigo-50 text-indigo-950">
+                  <option value="all_formats">Tất cả dạng (Trắc nghiệm + Đúng/Sai + Trả lời ngắn)</option>
+                  <option value="mcq_only">Chỉ Trắc nghiệm (A, B, C, D)</option>
+                  <option value="tf_only">Chỉ Đúng / Sai</option>
+                  <option value="short_answer">Chỉ Trả lời ngắn</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Số lượng câu hỏi (Nhập số bất kỳ) *</label>
+                <input id="autoGenCount" type="number" min="1" max="1000" value="30" class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-sm font-extrabold text-indigo-700 bg-indigo-50/40" />
+                <div class="flex flex-wrap gap-1.5 mt-1.5">
+                  <button type="button" onclick="document.getElementById('autoGenCount').value=15" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold">15 câu</button>
+                  <button type="button" onclick="document.getElementById('autoGenCount').value=30" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold">30 câu</button>
+                  <button type="button" onclick="document.getElementById('autoGenCount').value=50" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold">50 câu</button>
+                  <button type="button" onclick="document.getElementById('autoGenCount').value=100" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold">100 câu</button>
+                  <button type="button" onclick="document.getElementById('autoGenCount').value=200" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-[11px] font-bold">200 câu</button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Thời gian thi (phút)</label>
+                <input id="autoGenDuration" type="number" min="1" max="300" value="45" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold bg-slate-50" />
+                <input id="autoGenTitle" type="text" placeholder="Tên bộ đề (tùy chọn)..." class="w-full mt-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs" />
+              </div>
+            </div>
+
+            <button onclick="generateUnlimitedAutoExam()" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow flex items-center justify-center gap-2">
+              <i class="fa-solid fa-play"></i> Tạo Đề Đủ Số Câu Yêu Cầu & Mở Thi Ngay
+            </button>
+          </div>
+
+          <!-- Method B: Unlimited Bulk Paste -->
+          <div class="lg:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <h2 class="font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-emerald-600 text-white text-xs flex items-center justify-center"><i class="fa-solid fa-paste"></i></span>
+              <span>2. Dán Đề Hàng Loạt Từ Word / Text (Nhận Đủ Mọi Câu)</span>
+            </h2>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Môn học</label>
+                <select id="bulkPasteSubject" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50">
+                  <option value="toan">Toán học</option>
+                  <option value="dgnl">Tổng hợp ĐGNL</option>
+                  <option value="ly">Vật lí & Điện tử</option>
+                  <option value="hoa">Hóa học</option>
+                  <option value="sinh">Sinh học</option>
+                  <option value="anh">Tiếng Anh</option>
+                  <option value="van">Ngữ văn</option>
+                  <option value="su">Lịch sử</option>
+                  <option value="dia">Địa lí</option>
+                  <option value="gdkt">GDKT & Pháp luật</option>
+                  <option value="tinhoc">Tin học & Tự động hóa</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Tên bộ đề</label>
+                <input id="bulkPasteTitle" type="text" placeholder="VD: Đề kiểm tra 40 câu..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Dán nội dung câu hỏi (Hỗ trợ A. B. C. D., * trước đáp án đúng hoặc dòng Đáp án: A):</label>
+              <textarea id="bulkPasteTextarea" rows="6" placeholder="Câu 1: 1 + 1 bằng mấy?&#10;A. 1&#10;*B. 2&#10;C. 3&#10;D. 4&#10;&#10;Câu 2: Thủ đô Việt Nam là?&#10;A. Hà Nội&#10;B. Đà Nẵng&#10;C. Huế&#10;D. Cần Thơ&#10;Đáp án: A" class="w-full p-3 rounded-xl border border-slate-200 font-mono text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+
+            <button onclick="parseAndLaunchUnlimitedBulk()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow flex items-center justify-center gap-2">
+              <i class="fa-solid fa-bolt"></i> Phân Tích Toàn Bộ & Tạo Đề Ngay
+            </button>
+          </div>
+        </div>
+
+        <!-- Saved Exams List -->
+        <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="font-bold text-base text-slate-900">Kho Đề Thi Đã Tạo (<span id="savedExamsCountLabel">0</span> bộ đề)</h2>
+            <span class="text-xs text-slate-500">Tự động đồng bộ sang Phân hệ 2 (Học Bài 2 Cột)</span>
+          </div>
+          <div id="savedExamsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- TAB 1.3: REPORT & VIOLATION LOG -->
+      <section id="egView-report" class="hidden space-y-6">
+        <div class="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span class="px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-bold">Báo cáo Kết quả & Giám sát Phòng thi</span>
+            <h1 id="reportStudentHeadline" class="text-2xl font-extrabold mt-2">Thí sinh: Bùi Nguyễn Tiến Dũng</h1>
+            <p id="reportExamSubline" class="text-xs text-slate-300 mt-1">Chưa nộp bài thi nào trong phiên hiện tại.</p>
+          </div>
+          <div class="text-right">
+            <div class="text-xs text-slate-400 uppercase font-bold">Điểm số đạt được</div>
+            <div id="reportBigScore" class="text-4xl font-extrabold text-emerald-400 mt-1">-- / 10</div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-3">
+          <h3 class="font-bold text-base text-slate-900"><i class="fa-solid fa-shield-cat text-indigo-600 mr-1.5"></i> Nhật ký Giám sát SentinelEye AI</h3>
+          <div id="acReportLogsList" class="space-y-2 text-xs text-slate-600">
+            <p>Hệ thống giám sát sẵn sàng. Mọi thao tác rời tab, mất tiêu điểm hoặc vi phạm camera sẽ được ghi nhận tại đây.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUITE 2: HỌC BÀI 2 CỘT & LUYỆN GIẢI TỪNG BƯỚC                         -->
+  <!-- ===================================================================== -->
+  <div id="suite-learning" class="hidden flex-1 bg-slate-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-lg font-extrabold text-slate-900">Không Gian Học Bài 2 Cột & Chấm Giải Từng Bước</h1>
+          <p class="text-xs text-slate-500">Cột trái: Đề bài & Tương tác chọn đáp án • Cột phải: Phân tích chuyên sâu & Lời giải từng bước</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="learnExamSelector" onchange="loadLearningExam(this.value)" class="px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 text-sky-950 text-xs font-bold"></select>
+          <button onclick="switchSuiteApp('eduguard'); switchEgTab('manage');" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
+            + Tạo bộ đề mới
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left Column: Interactive Questions -->
+        <div id="learningLeftCol" class="lg:col-span-7 space-y-4"></div>
+
+        <!-- Right Column: Sticky Step-by-Step Guide -->
+        <div class="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm sticky top-[64px] space-y-4">
+          <div class="flex items-center gap-2.5 border-b border-slate-100 pb-3">
+            <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
+              <i class="fa-solid fa-book-open-reader"></i>
+            </div>
+            <div>
+              <h2 class="font-extrabold text-sm text-slate-900">Bảng Hướng Dẫn Giải Chi Tiết</h2>
+              <p class="text-[11px] text-slate-500">Bấm vào bất kỳ câu hỏi bên trái để xem phân tích từng bước</p>
+            </div>
+          </div>
+          <div id="learningStepGuideBox" class="space-y-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-500 text-center">
+              Hãy chọn một đáp án hoặc bấm nút <strong>"Xem giải chi tiết"</strong> ở cột bên trái.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUITE 3: PHÒNG HỌP VIDEO MEET RIÊNG (CÓ ĐĂNG NHẬP + ĐỒNG BỘ MÃ PHÒNG) -->
+  <!-- ===================================================================== -->
+  <div id="suite-edumeet" class="hidden flex-1 bg-slate-950 text-slate-100 flex flex-col">
+    <!-- Meet Top Status Bar -->
+    <div class="bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow">
+          <i class="fa-solid fa-video"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-sm sm:text-base text-white">EduMeet Live Studio</span>
+            <span id="meetCloudSyncBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+              Firebase Room Sync: Sẵn sàng
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400">Họp nhóm trực tuyến • Chia sẻ màn hình • Vào chung 1 phòng chuẩn xác qua mã</p>
+        </div>
+      </div>
+
+      <!-- Logged-in User Info Pill -->
+      <div id="meetUserHeaderPill" class="hidden flex items-center gap-2.5 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl">
+        <div id="meetUserAvatar" class="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center">U</div>
+        <div class="text-xs">
+          <div id="meetUserDisplayName" class="font-bold text-white leading-tight">Người dùng</div>
+          <div id="meetUserRoleLabel" class="text-[10px] text-emerald-400 font-semibold">Thành viên</div>
+        </div>
+        <button type="button" onclick="EduMeetApp.logout()" class="ml-2 px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-rose-600 text-[11px] font-bold text-slate-200 hover:text-white transition" title="Đăng xuất tài khoản Meet">
+          Đăng xuất
+        </button>
+      </div>
+    </div>
+
+    <!-- SCREEN 3.1: CỔNG ĐĂNG NHẬP VÀO MEET -->
+    <div id="meetAuthScreen" class="flex-1 flex items-center justify-center p-4 sm:p-6">
+      <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
+        <div class="h-1.5 w-full rainbow-bar"></div>
+        <div class="p-6 sm:p-7 space-y-5">
+          <div class="text-center space-y-1.5">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-xl mx-auto">
+              <i class="fa-solid fa-user-lock"></i>
+            </div>
+            <h2 class="text-xl font-extrabold text-white">Đăng Nhập Phòng Họp EduMeet</h2>
+            <p class="text-xs text-slate-400">Đăng nhập để định danh chủ phòng hoặc thành viên trước khi tạo/nhập mã phòng họp.</p>
+          </div>
+
+          <form onsubmit="EduMeetApp.handleLogin(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Họ và tên hiển thị trong phòng họp *</label>
+              <input id="meetLoginName" type="text" required placeholder="VD: Bùi Nguyễn Tiến Dũng" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Email hoặc Mã sinh viên / Giáo viên *</label>
+              <input id="meetLoginEmail" type="text" required placeholder="VD: dungbnt@fpt.edu.vn hoặc SV001" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Vai trò tham gia</label>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer text-xs font-bold">
+                  <input type="radio" name="meetRole" value="Chủ phòng / Giảng viên" checked class="accent-emerald-500" />
+                  <span>Chủ phòng / GV</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer text-xs font-bold">
+                  <input type="radio" name="meetRole" value="Thành viên / Sinh viên" class="accent-emerald-500" />
+                  <span>Thành viên / SV</span>
+                </label>
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+              <i class="fa-solid fa-right-to-bracket"></i>
+              <span>Đăng Nhập & Tiếp Tục Vào Sảnh Meet</span>
+            </button>
+          </form>
+
+          <div class="pt-3 border-t border-slate-800">
+            <button type="button" onclick="EduMeetApp.loginWithFirebaseGoogle()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-2 transition">
+              <i class="fa-brands fa-google text-amber-400"></i>
+              <span>Đăng nhập nhanh bằng tài khoản Google</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCREEN 3.2: SẢNH TẠO PHÒNG & NHẬP MÃ VÀO CHUNG PHÒNG -->
+    <div id="meetLobbyScreen" class="hidden flex-1 flex items-center justify-center p-4 sm:p-6">
+      <div class="max-w-3xl w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Card 1: Tạo phòng mới (Mọi người đều vào được) -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 flex items-center justify-center text-lg">
+              <i class="fa-solid fa-plus"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-white">Tạo Phòng Họp Mới</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Tạo phòng mở công khai theo mã. Bất kỳ ai có mã phòng đều có thể tham gia trực tiếp vào chung một nhóm với bạn mà không bị tách phòng riêng.
+            </p>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Tên phòng họp</label>
+              <input id="meetNewRoomName" type="text" value="Phòng Thảo Luận & Ôn Tập Nhóm" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-semibold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Mã phòng tùy chỉnh (để trống để tự sinh)</label>
+              <input id="meetCustomRoomCode" type="text" maxlength="12" placeholder="VD: LOP12A1 hoặc MEET99" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-emerald-400 font-mono uppercase text-xs font-bold" />
+            </div>
+          </div>
+
+          <button type="button" onclick="EduMeetApp.createRoom()" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm shadow transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-video"></i>
+            <span>Tạo Phòng & Lấy Mã Chia Sẻ</span>
+          </button>
+        </div>
+
+        <!-- Card 2: Nhập mã phòng chủ phòng chia sẻ -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="w-11 h-11 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-lg">
+              <i class="fa-solid fa-door-open"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-white">Tham Gia Phòng Bằng Mã</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Nhập chính xác mã phòng do chủ phòng chia sẻ. Hệ thống tự động chuẩn hóa mã và kết nối thẳng vào phòng của chủ phòng.
+            </p>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Nhập Mã Phòng Họp *</label>
+              <input id="meetJoinCodeInput" type="text" maxlength="16" placeholder="NHẬP MÃ PHÒNG (VD: MEET88)..." class="w-full px-4 py-3 rounded-xl bg-slate-950 border-2 border-emerald-500/50 focus:border-emerald-400 text-emerald-300 font-mono uppercase tracking-widest text-sm font-extrabold focus:outline-none" />
+            </div>
+          </div>
+
+          <button type="button" onclick="EduMeetApp.joinRoomByCode()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-arrow-right-to-bracket"></i>
+            <span>Vào Chung Phòng Ngay</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCREEN 3.3: PHÒNG HỌP TRỰC TIẾP (ACTIVE MEET ROOM) -->
+    <div id="meetActiveRoomScreen" class="hidden flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <!-- Left: Video Stage & Controls -->
+      <div class="flex-1 flex flex-col p-4 gap-4 overflow-y-auto">
+        <!-- Room Share Banner -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <span class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold animate-pulse">LIVE</span>
+            <div>
+              <h3 id="meetActiveRoomTitle" class="font-extrabold text-sm text-white">Phòng họp nhóm</h3>
+              <p class="text-[11px] text-slate-400">Chủ phòng: <strong id="meetHostNameLabel" class="text-emerald-400">---</strong> • Mọi người đều có thể vào bằng mã</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-slate-950 border border-emerald-500/40 flex items-center gap-2">
+              <span class="text-[11px] text-slate-400">Mã phòng:</span>
+              <span id="meetActiveRoomCodeDisplay" class="font-mono font-extrabold text-sm text-emerald-400 tracking-wider">------</span>
+            </div>
+            <button type="button" onclick="EduMeetApp.copyRoomCode()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5">
+              <i class="fa-regular fa-copy"></i> Sao chép mã mời
+            </button>
+          </div>
+        </div>
+
+        <!-- Video Grid (Local + All Remote Peers in same room) -->
+        <div id="meetVideoGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 flex-1 content-start">
+          <!-- Local Video Tile -->
+          <div class="meet-video-tile local-mirror border-2 border-emerald-500/60">
+            <video id="meetLocalVideo" autoplay playsinline muted></video>
+            <div id="meetLocalFallback" class="hidden flex-col items-center gap-2 text-slate-400">
+              <div class="w-14 h-14 rounded-full bg-slate-800 flex items-center justify-center text-xl font-bold text-white">BẠN</div>
+              <span class="text-xs">Camera đang tắt</span>
+            </div>
+            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-bold flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span id="meetLocalTileName">Bạn (Chủ phòng)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Media Controls -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-center gap-3">
+          <button id="meetBtnToggleMic" type="button" onclick="EduMeetApp.toggleMic()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-2">
+            <i class="fa-solid fa-microphone text-emerald-400"></i> <span>Tắt Mic</span>
+          </button>
+          <button id="meetBtnToggleCam" type="button" onclick="EduMeetApp.toggleCam()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-2">
+            <i class="fa-solid fa-video text-emerald-400"></i> <span>Tắt Cam</span>
+          </button>
+          <button type="button" onclick="EduMeetApp.shareScreen()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-2">
+            <i class="fa-solid fa-desktop"></i> <span>Chia sẻ màn hình</span>
+          </button>
+          <button type="button" onclick="EduMeetApp.leaveRoom()" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-2">
+            <i class="fa-solid fa-phone-slash"></i> <span>Rời phòng</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Sidebar: Participants & Shared Room Chat -->
+      <div class="w-full lg:w-80 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[420px] lg:h-auto">
+        <!-- Participants List -->
+        <div class="p-4 border-b border-slate-800">
+          <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center justify-between">
+            <span>Thành viên trong phòng</span>
+            <span id="meetParticipantCount" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">1</span>
+          </h4>
+          <div id="meetParticipantsList" class="space-y-1.5 max-h-32 overflow-y-auto text-xs"></div>
+        </div>
+
+        <!-- Room Chat -->
+        <div class="flex-1 flex flex-col p-4 overflow-hidden">
+          <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Trò chuyện chung trong phòng</h4>
+          <div id="meetChatMessages" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs mb-3"></div>
+          <form onsubmit="EduMeetApp.sendChatMessage(event)" class="flex gap-2">
+            <input id="meetChatInput" type="text" placeholder="Nhắn tin cho cả phòng..." class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+              <i class="fa-solid fa-paper-plane"></i>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION JAVASCRIPT (UNLIMITED ENGINE + ANTI-CHEAT + FIREBASE MEET)  -->
+  <!-- ===================================================================== -->
+  <script>
+    // 1. FIREBASE INITIALIZATION (Project: hoctap-343b2)
+    const firebaseConfig = {
+      apiKey: "AIzaSyDummyKeyForHoctap343b2Project",
+      authDomain: "hoctap-343b2.firebaseapp.com",
+      databaseURL: "https://hoctap-343b2-default-rtdb.firebaseio.com",
+      projectId: "hoctap-343b2",
+      storageBucket: "hoctap-343b2.appspot.com"
+    };
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const rtdb = firebase.database();
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-400',
+        warning: 'bg-amber-600 text-white border-amber-400',
+        danger: 'bg-rose-600 text-white border-rose-400',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      el.className = `px-4 py-3 rounded-xl border shadow-xl text-xs font-bold pointer-events-auto transition-all ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3600);
+    }
+
+    // 2. SUITE NAVIGATION (3-IN-1)
+    function switchSuiteApp(appName) {
+      if (typeof AntiCheatEngine !== 'undefined' && AntiCheatEngine.isLocked()) {
+        showToast('Đang khóa phòng thi! Vui lòng nộp bài trước khi chuyển phân hệ.', 'warning');
+        return;
+      }
+      ['eduguard', 'learning', 'edumeet'].forEach(name => {
+        document.getElementById(`suite-${name}`).classList.toggle('hidden', name !== appName);
+      });
+      document.querySelectorAll('[data-suite-app]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-suite-app') === appName);
+      });
+      if (appName === 'learning') renderLearningWorkspace();
+      if (appName === 'edumeet') EduMeetApp.initView();
+    }
+
+    function switchEgTab(tabName) {
+      if (AntiCheatEngine.isLocked() && tabName !== 'exam') {
+        showToast('Đang trong giờ thi bảo mật, không thể chuyển tab quản lý!', 'warning');
+        return;
+      }
+      ['exam', 'manage', 'report'].forEach(t => {
+        document.getElementById(`egView-${t}`).classList.toggle('hidden', t !== tabName);
+        const btn = document.getElementById(`egTabBtn-${t}`);
+        if (t === tabName) {
+          btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm';
+        } else {
+          btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
+        }
+      });
+    }
+
+    // 3. UNLIMITED QUESTION BANK & EXAM GENERATOR (KHÔNG GIỚI HẠN SỐ CÂU)
+    const SUBJECT_NAMES = {
+      dgnl: 'Tổng hợp ĐGNL', toan: 'Toán học', ly: 'Vật lí & Điện tử',
+      hoa: 'Hóa học', sinh: 'Sinh học', anh: 'Tiếng Anh', van: 'Ngữ văn',
+      su: 'Lịch sử', dia: 'Địa lí', gdkt: 'GDKT & Pháp luật', tinhoc: 'Tin học & Tự động hóa'
+    };
+
+    const BASE_CURATED_QUESTIONS = [
+      { subject: 'toan', type: 'mcq', text: 'Tập xác định của hàm số y = ln(x - 2) là:', options: ['A. (2; +∞)', 'B. [2; +∞)', 'C. ℝ \\ {2}', 'D. (-∞; 2)'], correct: 0, explanation: 'Điều kiện xác định của logarit tự nhiên là x - 2 > 0 ⇔ x > 2.' },
+      { subject: 'toan', type: 'mcq', text: 'Nguyên hàm của hàm số f(x) = 3x² + 2x là:', options: ['A. x³ + x² + C', 'B. 6x + 2 + C', 'C. 3x³ + 2x² + C', 'D. x³ + 2x² + C'], correct: 0, explanation: '∫(3x² + 2x)dx = x³ + x² + C.' },
+      { subject: 'ly', type: 'mcq', text: 'Một vật dao động điều hòa theo phương trình x = 6cos(4πt) (cm). Biên độ dao động của vật bằng:', options: ['A. 6 cm', 'B. 4π cm', 'C. 2 Hz', 'D. 12 cm'], correct: 0, explanation: 'Trong phương trình x = Acos(ωt + φ) với A > 0, biên độ là A = 6 cm.' },
+      { subject: 'ly', type: 'mcq', text: 'IC ổn áp tuyến tính họ 7805 cho điện áp ngõ ra ổn định bằng bao nhiêu?', options: ['A. +5V DC', 'B. -5V DC', 'C. +12V DC', 'D. +15V DC'], correct: 0, explanation: 'Dòng IC 78xx cho điện áp dương ổn định, trong đó 7805 xuất ra +5V DC.' },
+      { subject: 'hoa', type: 'mcq', text: 'Dung dịch nào sau đây làm quỳ tím chuyển sang màu xanh?', options: ['A. NaOH', 'B. HCl', 'C. NaCl', 'D. H₂SO₄'], correct: 0, explanation: 'NaOH là bazơ mạnh tạo môi trường kiềm làm quỳ tím hóa xanh.' },
+      { subject: 'sinh', type: 'mcq', text: 'Trong tế bào nhân thực, bào quan nào thực hiện hô hấp tế bào tạo phần lớn ATP?', options: ['A. Ti thể', 'B. Bộ máy Golgi', 'C. Ribosome', 'D. Lưới nội chất trơn'], correct: 0, explanation: 'Ti thể là trung tâm chuyển hóa năng lượng tạo ATP cho tế bào.' },
+      { subject: 'anh', type: 'mcq', text: 'Choose the best answer: Neither the teacher nor the students _______ aware of the schedule change yesterday.', options: ['A. were', 'B. was', 'C. is', 'D. has been'], correct: 0, explanation: 'Cấu trúc Neither A nor B chia động từ theo chủ ngữ gần nhất ("the students" số nhiều) ở quá khứ → were.' },
+      { subject: 'van', type: 'mcq', text: 'Phương thức biểu đạt chính của văn bản thông tin báo chí thuật lại diễn biến một sự kiện thời sự là gì?', options: ['A. Tự sự kết hợp thuyết minh', 'B. Biểu cảm thuần túy', 'C. Hành chính - công vụ', 'D. Hư cấu nghệ thuật'], correct: 0, explanation: 'Bản tin thời sự dùng thuyết minh và tự sự khách quan để truyền tải thông tin xác thực.' },
+      { subject: 'su', type: 'mcq', text: 'Chiến thắng lịch sử Điện Biên Phủ năm 1954 đã dẫn đến việc ký kết hiệp định quốc tế nào?', options: ['A. Hiệp định Giơ-ne-vơ về Đông Dương', 'B. Hiệp định Pa-ri về Việt Nam', 'C. Hiệp định Sơ bộ 6/3/1946', 'D. Tạm ước 14/9/1946'], correct: 0, explanation: 'Chiến thắng Điện Biên Phủ (7/5/1954) buộc Pháp ký Hiệp định Giơ-ne-vơ (21/7/1954).' },
+      { subject: 'dia', type: 'mcq', text: 'Vùng kinh tế nào dẫn đầu cả nước về diện tích và sản lượng lúa gạo hàng hóa xuất khẩu?', options: ['A. Đồng bằng sông Cửu Long', 'B. Trung du và miền núi Bắc Bộ', 'C. Tây Nguyên', 'D. Duyên hải Nam Trung Bộ'], correct: 0, explanation: 'Đồng bằng sông Cửu Long chiếm trên 50% sản lượng lúa và trên 90% lượng gạo xuất khẩu.' },
+      { subject: 'gdkt', type: 'mcq', text: 'Văn bản pháp luật nào có hiệu lực pháp lý cao nhất trong hệ thống pháp luật Việt Nam?', options: ['A. Hiến pháp', 'B. Nghị định của Chính phủ', 'C. Thông tư của Bộ trưởng', 'D. Quyết định của UBND tỉnh'], correct: 0, explanation: 'Hiến pháp là đạo luật cơ bản của Nhà nước, có hiệu lực pháp lý tối cao.' },
+      { subject: 'tinhoc', type: 'mcq', text: 'Cổng logic AND hai đầu vào A và B cho đầu ra Y = 1 trong trường hợp nào?', options: ['A. A = 1 và B = 1', 'B. A = 0 và B = 1', 'C. A = 1 và B = 0', 'D. A = 0 và B = 0'], correct: 0, explanation: 'Phép hội logic Y = A · B chỉ bằng 1 khi tất cả đầu vào đồng thời bằng 1.' }
+    ];
+
+    // Bộ sinh câu hỏi tham số hóa đảm bảo tạo được 10, 50, 100, 500+ câu không bao giờ bị giới hạn ở 5 câu
+    function generateParametricQuestion(subjectId, index, formatPref) {
+      const formats = ['mcq', 'mcq', 'tf', 'short'];
+      const chosenType = formatPref === 'mcq_only' ? 'mcq'
+        : formatPref === 'tf_only' ? 'tf'
+        : formatPref === 'short_answer' ? 'short'
+        : formats[index % formats.length];
+
+      const a = (index % 9) + 2;
+      const b = ((index * 3) % 11) + 3;
+      const x0 = (index % 5) + 1;
+      const deriv = 2 * a * x0 + b;
+
+      if (subjectId === 'ly') {
+        const r1 = a * 2, r2 = b * 2, iVal = (index % 4) + 1;
+        const uVal = iVal * (r1 + r2);
+        if (chosenType === 'short') {
+          return {
+            id: `gen_${Date.now()}_${index}`, subject: 'ly', type: 'short',
+            text: `[Trả lời ngắn - Câu ${index}] Cho đoạn mạch gồm R₁ = ${r1} Ω mắc nối tiếp R₂ = ${r2} Ω dưới hiệu điện thế U = ${uVal} V. Cường độ dòng điện I bằng bao nhiêu A?`,
+            options: [], correct: String(iVal),
+            explanation: `Điện trở tương đương R_tđ = ${r1} + ${r2} = ${r1 + r2} Ω ⇒ I = U / R_tđ = ${uVal} / ${r1 + r2} = ${iVal} A.`
+          };
+        }
+        if (chosenType === 'tf') {
+          return {
+            id: `gen_${Date.now()}_${index}`, subject: 'ly', type: 'tf',
+            text: `[Đúng/Sai - Câu ${index}] Khi mắc nối tiếp hai điện trở R₁ = ${r1} Ω và R₂ = ${r2} Ω thì điện trở tương đương bằng ${r1 + r2} Ω.`,
+            options: ['Đúng', 'Sai'], correct: 0,
+            explanation: `Mạch nối tiếp có R_tđ = R₁ + R₂ = ${r1} + ${r2} = ${r1 + r2} Ω ⇒ Đúng.`
+          };
+        }
+        return {
+          id: `gen_${Date.now()}_${index}`, subject: 'ly', type: 'mcq',
+          text: `[Câu ${index}] Mạch điện nối tiếp gồm R₁ = ${r1} Ω và R₂ = ${r2} Ω đặt vào hiệu điện thế U = ${uVal} V. Cường độ dòng điện trong mạch là:`,
+          options: [`A. ${iVal} A`, `B. ${iVal + 2} A`, `C. ${r1 + r2} A`, `D. ${(iVal * 0.5).toFixed(1)} A`],
+          correct: 0,
+          explanation: `R_tđ = ${r1} + ${r2} = ${r1 + r2} Ω ⇒ I = ${uVal} / ${r1 + r2} = ${iVal} A.`
+        };
+      }
+
+      if (subjectId === 'hoa') {
+        const mol = ((index % 6) + 1) * 0.5;
+        const vol = (mol * 24.79).toFixed(2);
+        if (chosenType === 'short') {
+          return {
+            id: `gen_${Date.now()}_${index}`, subject: 'hoa', type: 'short',
+            text: `[Trả lời ngắn - Câu ${index}] Khử hoàn toàn ${(mol * 80).toFixed(0)}g CuO (M=80) bằng khí H₂ dư thu được bao nhiêu gam kim loại Cu (M=64)?`,
+            options: [], correct: String(mol * 64),
+            explanation: `n(CuO) = ${mol} mol ⇒ m(Cu) = ${mol} × 64 = ${mol * 64}g.`
+          };
+        }
+        return {
+          id: `gen_${Date.now()}_${index}`, subject: 'hoa', type: 'mcq',
+          text: `[Câu ${index}] Hòa tan hoàn toàn ${mol} mol Mg vào dung dịch HCl dư, thể tích khí H₂ thoát ra ở đkc (24,79 L/mol) là:`,
+          options: [`A. ${vol} lít`, `B. ${(mol * 12.395).toFixed(2)} lít`, `C. ${(mol * 22.4).toFixed(2)} lít`, `D. ${(mol * 49.58).toFixed(2)} lít`],
+          correct: 0,
+          explanation: `n(H₂) = n(Mg) = ${mol} mol ⇒ V = ${mol} × 24,79 = ${vol} lít.`
+        };
+      }
+
+      // Mặc định Toán / ĐGNL / Các môn khác sinh câu tính toán & suy luận chuẩn xác
+      const subName = SUBJECT_NAMES[subjectId] || 'Tổng hợp';
+      if (chosenType === 'short') {
+        return {
+          id: `gen_${Date.now()}_${index}`, subject: subjectId, type: 'short',
+          text: `[Trả lời ngắn - Câu ${index} (${subName})] Cho hàm số f(x) = ${a}x² + ${b}x - 3. Tính giá trị đạo hàm f'(${x0}):`,
+          options: [], correct: String(deriv),
+          explanation: `Ta có f'(x) = ${2 * a}x + ${b} ⇒ f'(${x0}) = ${2 * a}·${x0} + ${b} = ${deriv}.`
+        };
+      }
+      if (chosenType === 'tf') {
+        return {
+          id: `gen_${Date.now()}_${index}`, subject: subjectId, type: 'tf',
+          text: `[Đúng/Sai - Câu ${index} (${subName})] Đạo hàm của hàm số y = ${a}x² + ${b}x tại điểm x = ${x0} có giá trị bằng ${deriv}.`,
+          options: ['Đúng', 'Sai'], correct: 0,
+          explanation: `y' = ${2 * a}x + ${b} ⇒ y'(${x0}) = ${deriv} ⇒ Nhận định Đúng.`
+        };
+      }
+      return {
+        id: `gen_${Date.now()}_${index}`, subject: subjectId, type: 'mcq',
+        text: `[Câu ${index} - ${subName}] Giá trị đạo hàm của hàm số y = ${a}x² + ${b}x + 1 tại điểm x₀ = ${x0} bằng bao nhiêu?`,
+        options: [`A. ${deriv}`, `B. ${deriv + a}`, `C. ${a * x0 + b}`, `D. ${deriv - 2}`],
+        correct: 0,
+        explanation: `y' = ${2 * a}x + ${b}. Thay x₀ = ${x0} được y'(${x0}) = ${deriv}.`
+      };
+    }
+
+    let savedExams = [];
+    let currentExam = null;
+    let currentQIdx = 0;
+    let userAnswers = {};
+    let flaggedMap = {};
+    let timerSeconds = 45 * 60;
+    let timerInterval = null;
+
+    function initExamsStorage() {
+      try {
+        const raw = localStorage.getItem('edusuite_unlimited_exams_v3');
+        if (raw) savedExams = JSON.parse(raw);
+      } catch (e) {}
+
+      if (!Array.isArray(savedExams) || savedExams.length === 0) {
+        // Tạo sẵn bộ đề chuẩn 20 câu
+        const defaultQs = [];
+        for (let i = 1; i <= 20; i++) {
+          if (i <= BASE_CURATED_QUESTIONS.length) {
+            defaultQs.push({ ...BASE_CURATED_QUESTIONS[i - 1], id: `base_${i}` });
+          } else {
+            defaultQs.push(generateParametricQuestion('dgnl', i, 'all_formats'));
+          }
+        }
+        savedExams = [{
+          id: 'exam_default_20',
+          title: 'Đề Chuẩn Tổng Hợp ĐGNL (20 Câu)',
+          subject: 'dgnl',
+          duration: 45,
+          questions: defaultQs
+        }];
+        persistExams();
+      }
+      refreshExamSelectors();
+      loadExamIntoWorkspace(savedExams[0]);
+    }
+
+    function persistExams() {
+      try {
+        localStorage.setItem('edusuite_unlimited_exams_v3', JSON.stringify(savedExams));
+      } catch (e) {}
+      refreshExamSelectors();
+    }
+
+    function refreshExamSelectors() {
+      const presetSel = document.getElementById('examPresetSelect');
+      const learnSel = document.getElementById('learnExamSelector');
+      const grid = document.getElementById('savedExamsGrid');
+      document.getElementById('savedExamsCountLabel').textContent = savedExams.length;
+
+      presetSel.innerHTML = '';
+      learnSel.innerHTML = '';
+      grid.innerHTML = '';
+
+      savedExams.forEach((ex, idx) => {
+        const label = `${ex.title} (${ex.questions.length} câu)`;
+        presetSel.add(new Option(label, ex.id));
+        learnSel.add(new Option(label, ex.id));
+
+        const card = document.createElement('div');
+        card.className = 'p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3';
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">${SUBJECT_NAMES[ex.subject] || 'Tổng hợp'}</span>
+              <span class="text-[11px] font-extrabold text-emerald-700">${ex.questions.length} câu • ${ex.duration} phút</span>
+            </div>
+            <h4 class="font-bold text-sm text-slate-900 line-clamp-2">${ex.title}</h4>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="launchSavedExamById('${ex.id}')" class="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Mở thi ngay</button>
+            <button onclick="openExamInLearning('${ex.id}')" class="px-3 py-2 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 text-xs font-bold">Học 2 cột</button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    // FIX LỖI 5 CÂU: Tạo đề đúng chính xác số câu người dùng nhập (10, 30, 50, 100, 200+ câu)
+    function generateUnlimitedAutoExam() {
+      const subject = document.getElementById('autoGenSubjectSelect').value;
+      const format = document.getElementById('autoGenFormat').value;
+      const requestedCount = Math.max(1, Math.min(1000, parseInt(document.getElementById('autoGenCount').value, 10) || 20));
+      const duration = Math.max(1, parseInt(document.getElementById('autoGenDuration').value, 10) || 45);
+      const customTitle = document.getElementById('autoGenTitle').value.trim();
+
+      const pool = BASE_CURATED_QUESTIONS.filter(q => subject === 'dgnl' || q.subject === subject)
+        .filter(q => format === 'all_formats' || format === 'mcq_only' || q.type === format);
+
+      const finalQuestions = [];
+      // 1. Lấy từ kho gốc nếu phù hợp
+      for (let i = 0; i < pool.length && finalQuestions.length < requestedCount; i++) {
+        finalQuestions.push({ ...pool[i], id: `q_${Date.now()}_${finalQuestions.length + 1}` });
+      }
+      // 2. Sinh bổ sung không giới hạn cho tới khi ĐỦ CHÍNH XÁC `requestedCount` câu
+      let seq = finalQuestions.length + 1;
+      while (finalQuestions.length < requestedCount) {
+        finalQuestions.push(generateParametricQuestion(subject, seq, format));
+        seq++;
+      }
+
+      const newExam = {
+        id: `exam_${Date.now()}`,
+        title: customTitle || `Đề ${SUBJECT_NAMES[subject] || 'Tổng hợp'} (${finalQuestions.length} câu)`,
+        subject,
+        duration,
+        questions: finalQuestions
+      };
+
+      savedExams.unshift(newExam);
+      persistExams();
+      loadExamIntoWorkspace(newExam);
+      switchEgTab('exam');
+      showToast(`Đã tạo thành công bộ đề đủ ${finalQuestions.length} câu hỏi!`, 'success');
+    }
+
+    // FIX LỖI 5 CÂU KHI DÁN ĐỀ HÀNG LOẠT: Phân tích toàn bộ đoạn văn bản không giới hạn số câu
+    function parseAndLaunchUnlimitedBulk() {
+      const subject = document.getElementById('bulkPasteSubject').value;
+      const titleInput = document.getElementById('bulkPasteTitle').value.trim();
+      const rawText = document.getElementById('bulkPasteTextarea').value.trim();
+
+      if (!rawText) {
+        showToast('Vui lòng dán nội dung câu hỏi vào ô văn bản!', 'warning');
+        return;
+      }
+
+      const lines = rawText.split(/\r?\n/);
+      const parsedQuestions = [];
+      let current = null;
+
+      const qRegex = /^(?:Câu|Question|Bài)\s*\d+\s*[:\.\-]?\s*(.+)$/i;
+      const numRegex = /^\d+\s*[\.\)]\s*(.+)$/;
+      const optRegex = /^\*?\s*([A-D])\s*[\.\):]\s*(.+)$/i;
+      const ansRegex = /^(?:Đáp án|Dap an|DA|ĐA|Answer|Key)\s*[:=\-]?\s*([A-D])/i;
+
+      function commitQuestion() {
+        if (!current || !current.text) return;
+        if (current.options.length >= 2) {
+          while (current.options.length < 4) {
+            const letter = ['A', 'B', 'C', 'D'][current.options.length];
+            current.options.push(`${letter}. Phương án bổ sung`);
+          }
+          parsedQuestions.push({
+            id: `bulk_${Date.now()}_${parsedQuestions.length + 1}`,
+            subject,
+            type: 'mcq',
+            text: current.text,
+            options: current.options.slice(0, 4),
+            correct: current.correct,
+            explanation: `Đáp án đúng là ${['A', 'B', 'C', 'D'][current.correct]}.`
+          });
+        }
+        current = null;
+      }
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        const mQ = line.match(qRegex) || line.match(numRegex);
+        if (mQ && !optRegex.test(line)) {
+          commitQuestion();
+          current = { text: mQ[1].trim(), options: [], correct: 0 };
+          continue;
+        }
+
+        if (!current) {
+          current = { text: line, options: [], correct: 0 };
+          continue;
+        }
+
+        const mAns = line.match(ansRegex);
+        if (mAns) {
+          const idx = ['A', 'B', 'C', 'D'].indexOf(mAns[1].toUpperCase());
+          if (idx >= 0) current.correct = idx;
+          continue;
+        }
+
+        const mOpt = line.match(optRegex);
+        if (mOpt) {
+          const isStar = line.startsWith('*');
+          const letter = mOpt[1].toUpperCase();
+          const body = mOpt[2].trim();
+          if (isStar) current.correct = current.options.length;
+          current.options.push(`${letter}. ${body}`);
+          continue;
+        }
+
+        current.text += ' ' + line;
+      }
+      commitQuestion();
+
+      if (parsedQuestions.length === 0) {
+        showToast('Không nhận diện được câu hỏi hợp lệ. Hãy kiểm tra định dạng Câu 1: ... A. ... B. ...', 'warning');
+        return;
+      }
+
+      const newExam = {
+        id: `bulk_exam_${Date.now()}`,
+        title: titleInput || `Đề Nhập Hàng Loạt (${parsedQuestions.length} câu)`,
+        subject,
+        duration: Math.max(15, Math.ceil(parsedQuestions.length * 1.5)),
+        questions: parsedQuestions
+      };
+
+      savedExams.unshift(newExam);
+      persistExams();
+      loadExamIntoWorkspace(newExam);
+      switchEgTab('exam');
+      showToast(`Đã nhập đầy đủ ${parsedQuestions.length} câu hỏi vào đề thi!`, 'success');
+    }
+
+    function launchSavedExamById(id) {
+      const found = savedExams.find(x => x.id === id);
+      if (found) {
+        loadExamIntoWorkspace(found);
+        switchEgTab('exam');
+      }
+    }
+
+    function openExamInLearning(id) {
+      const found = savedExams.find(x => x.id === id);
+      if (found) {
+        loadExamIntoWorkspace(found);
+        switchSuiteApp('learning');
+      }
+    }
+
+    function onSelectSavedExam(id) {
+      const found = savedExams.find(x => x.id === id);
+      if (found) loadExamIntoWorkspace(found);
+    }
+
+    function loadExamIntoWorkspace(exam) {
+      currentExam = exam;
+      currentQIdx = 0;
+      userAnswers = {};
+      flaggedMap = {};
+      timerSeconds = (exam.duration || 45) * 60;
+
+      document.getElementById('examPresetSelect').value = exam.id;
+      document.getElementById('activeExamSubjectBadge').textContent = SUBJECT_NAMES[exam.subject] || 'Tổng hợp';
+      document.getElementById('activeExamTitleDisplay').textContent = exam.title;
+      document.getElementById('acGateExamTitle').textContent = exam.title;
+      document.getElementById('acGateDurationSelect').value = exam.duration || 45;
+
+      updateTimerUI();
+      renderCurrentQuestion();
+      renderPalette();
+    }
+
+    function renderCurrentQuestion() {
+      if (!currentExam || !currentExam.questions.length) return;
+      const total = currentExam.questions.length;
+      const q = currentExam.questions[currentQIdx];
+
+      document.getElementById('qNumberBadge').textContent = `Câu ${currentQIdx + 1} / ${total}`;
+      document.getElementById('qSubjectBadge').textContent = SUBJECT_NAMES[q.subject] || 'Tổng hợp';
+      document.getElementById('qText').textContent = q.text;
+      document.getElementById('examProgressBar').style.width = `${Math.round(((currentQIdx + 1) / total) * 100)}%`;
+
+      const container = document.getElementById('qOptionsContainer');
+      container.innerHTML = '';
+
+      if (q.type === 'short') {
+        const val = userAnswers[currentQIdx] || '';
+        container.innerHTML = `
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <label class="block text-xs font-bold text-slate-700 mb-2">Nhập câu trả lời ngắn của bạn:</label>
+            <input type="text" value="${val}" oninput="selectShortAnswer(this.value)" placeholder="Nhập đáp án..." class="w-full px-4 py-2.5 rounded-xl border border-indigo-300 bg-white text-sm font-bold text-slate-900 focus:outline-none" />
+          </div>
+        `;
+      } else {
+        (q.options || []).forEach((opt, idx) => {
+          const isSelected = userAnswers[currentQIdx] === idx;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.onclick = () => selectOption(idx);
+          btn.className = `w-full text-left p-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition flex items-center gap-3 ${
+            isSelected
+              ? 'border-indigo-600 bg-indigo-50 text-indigo-950 shadow-sm'
+              : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
+          }`;
+          btn.innerHTML = `
+            <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold ${
+              isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+            }">${['A', 'B', 'C', 'D'][idx] || idx + 1}</span>
+            <span>${opt.replace(/^[A-D]\.\s*/i, '')}</span>
+          `;
+          container.appendChild(btn);
+        });
+      }
+
+      document.getElementById('qExplanationBox').classList.add('hidden');
+      document.getElementById('qExplanationText').textContent = q.explanation || 'Áp dụng kiến thức trọng tâm để giải bài.';
+      document.getElementById('prevQBtn').disabled = currentQIdx === 0;
+      document.getElementById('nextQBtn').disabled = currentQIdx === total - 1;
+    }
+
+    function selectOption(idx) {
+      userAnswers[currentQIdx] = idx;
+      renderCurrentQuestion();
+      renderPalette();
+    }
+
+    function selectShortAnswer(val) {
+      if (val.trim() === '') delete userAnswers[currentQIdx];
+      else userAnswers[currentQIdx] = val.trim();
+      renderPalette();
+    }
+
+    function toggleFlagQuestion() {
+      flaggedMap[currentQIdx] = !flaggedMap[currentQIdx];
+      renderPalette();
+    }
+
+    function toggleInstantExplanation() {
+      document.getElementById('qExplanationBox').classList.toggle('hidden');
+    }
+
+    function navigateQuestion(delta) {
+      const next = currentQIdx + delta;
+      if (next >= 0 && next < currentExam.questions.length) {
+        currentQIdx = next;
+        renderCurrentQuestion();
+        renderPalette();
+      }
+    }
+
+    function renderPalette() {
+      if (!currentExam) return;
+      const total = currentExam.questions.length;
+      const answeredCount = Object.keys(userAnswers).length;
+      document.getElementById('answeredCounterText').textContent = `Đã làm: ${answeredCount}/${total}`;
+
+      const grid = document.getElementById('questionPaletteGrid');
+      grid.innerHTML = '';
+      for (let i = 0; i < total; i++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = i + 1;
+        btn.onclick = () => { currentQIdx = i; renderCurrentQuestion(); renderPalette(); };
+        let cls = 'h-8 rounded-lg text-xs font-bold border transition ';
+        if (i === currentQIdx) cls += 'ring-2 ring-indigo-600 ';
+        if (flaggedMap[i]) cls += 'bg-amber-100 border-amber-400 text-amber-900';
+        else if (userAnswers[i] !== undefined) cls += 'bg-indigo-600 border-indigo-600 text-white';
+        else cls += 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200';
+        btn.className = cls;
+        grid.appendChild(btn);
+      }
+    }
+
+    function startExamCountdown() {
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (timerSeconds > 0) {
+          timerSeconds--;
+          updateTimerUI();
+        } else {
+          clearInterval(timerInterval);
+          submitCurrentExam(true);
+        }
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+      const s = String(timerSeconds % 60).padStart(2, '0');
+      document.getElementById('timerDisplay').textContent = `${m}:${s}`;
+    }
+
+    function submitCurrentExam(autoForced = false) {
+      clearInterval(timerInterval);
+      AntiCheatEngine.stopMonitoring();
+
+      const total = currentExam.questions.length;
+      let correctCount = 0;
+      currentExam.questions.forEach((q, idx) => {
+        const ans = userAnswers[idx];
+        if (ans === undefined) return;
+        if (q.type === 'short') {
+          if (String(ans).trim().toLowerCase() === String(q.correct).trim().toLowerCase()) correctCount++;
+        } else if (ans === q.correct) {
+          correctCount++;
+        }
+      });
+
+      const score10 = ((correctCount / total) * 10).toFixed(2);
+      const studentName = document.getElementById('studentNameInput').value || 'Thí sinh';
+      document.getElementById('reportStudentHeadline').textContent = `Thí sinh: ${studentName}`;
+      document.getElementById('reportExamSubline').textContent = `${currentExam.title} • Đúng ${correctCount}/${total} câu ${autoForced ? '(Tự động nộp)' : ''}`;
+      document.getElementById('reportBigScore').textContent = `${score10} / 10`;
+
+      switchEgTab('report');
+      showToast(`Đã nộp bài! Kết quả: ${correctCount}/${total} câu (${score10} điểm).`, 'success');
+    }
+
+    // 4. SENTINELEYE v4.0 ANTI-CHEAT ENGINE (GIỮ NGUYÊN 100% HỆ THỐNG CHỐNG GIAN LẬN)
+    const AntiCheatEngine = (() => {
+      let active = false;
+      let violations = 0;
+      const MAX_VIOLATIONS = 3;
+      let camStream = null;
+      const logs = [];
+
+      function isLocked() { return active; }
+
+      function openGate() {
+        document.getElementById('acGateNameInput').value = document.getElementById('studentNameInput').value;
+        document.getElementById('acGateClassInput').value = document.getElementById('studentClassInput').value;
+        const modal = document.getElementById('ac-student-gate-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function hideGate() {
+        const modal = document.getElementById('ac-student-gate-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function togglePledgeAll(checked) {
+        ['acPledgeCb1', 'acPledgeCb2', 'acPledgeCb3'].forEach(id => {
+          document.getElementById(id).checked = checked;
+        });
+        syncPledge();
+      }
+
+      function syncPledge() {
+        const count = ['acPledgeCb1', 'acPledgeCb2', 'acPledgeCb3'].filter(id => document.getElementById(id).checked).length;
+        document.getElementById('acPledgeProgressBadge').textContent = `Đã đồng ý: ${count}/3`;
+        document.getElementById('acPledgeAllCb').checked = count === 3;
+      }
+
+      async function enterLockedExam() {
+        const c1 = document.getElementById('acPledgeCb1').checked;
+        const c2 = document.getElementById('acPledgeCb2').checked;
+        const c3 = document.getElementById('acPledgeCb3').checked;
+        if (!c1 || !c2 || !c3) {
+          showToast('Vui lòng tích đồng ý đủ cả 3 điều khoản cam kết trước khi vào thi!', 'warning');
+          return;
+        }
+
+        const name = document.getElementById('acGateNameInput').value.trim();
+        const cls = document.getElementById('acGateClassInput').value.trim();
+        const dur = Math.max(1, parseInt(document.getElementById('acGateDurationSelect').value, 10) || 45);
+        if (name) document.getElementById('studentNameInput').value = name;
+        if (cls) document.getElementById('studentClassInput').value = cls;
+        timerSeconds = dur * 60;
+        updateTimerUI();
+
+        const useCam = document.getElementById('acRequireCamToggle').checked;
+        if (useCam && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          try {
+            camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            const vid = document.getElementById('ac-camera-video');
+            vid.srcObject = camStream;
+            document.getElementById('ac-camera-pip').style.display = 'block';
+          } catch (err) {
+            showToast('Không mở được Webcam, tiếp tục giám sát chế độ khóa trình duyệt.', 'warning');
+          }
+        }
+
+        hideGate();
+        active = true;
+        violations = 0;
+        logs.length = 0;
+        document.body.classList.add('ac-protected');
+        document.getElementById('acStatusStrip').classList.remove('hidden');
+        document.getElementById('acPledgeStatusText').textContent = 'Đã ký cam kết • Đang thi';
+        updateViolationUI();
+        startExamCountdown();
+        addLog('Bắt đầu phiên thi bảo mật SentinelEye v4.0.');
+        showToast('Phòng thi đã kích hoạt chế độ chống gian lận!', 'success');
+      }
+
+      function stopMonitoring() {
+        active = false;
+        document.body.classList.remove('ac-protected', 'ac-blurred');
+        document.getElementById('ac-blackout-curtain').classList.remove('active');
+        document.getElementById('acStatusStrip').classList.add('hidden');
+        if (camStream) {
+          camStream.getTracks().forEach(t => t.stop());
+          camStream = null;
+        }
+        document.getElementById('ac-camera-pip').style.display = 'none';
+      }
+
+      function addLog(text) {
+        const time = new Date().toLocaleTimeString('vi-VN');
+        logs.unshift(`[${time}] ${text}`);
+        const box = document.getElementById('acReportLogsList');
+        if (box) {
+          box.innerHTML = logs.map(l => `<div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-xs">${l}</div>`).join('');
+        }
+      }
+
+      function updateViolationUI() {
+        const badge = document.getElementById('acViolationCounterBadge');
+        badge.textContent = `Vi phạm: ${violations}/${MAX_VIOLATIONS}`;
+        if (violations > 0) {
+          badge.className = 'px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 border border-rose-300 font-bold';
+        }
+      }
+
+      function triggerViolation(reason) {
+        if (!active) return;
+        violations++;
+        updateViolationUI();
+        addLog(`VI PHẠM LẦN ${violations}/${MAX_VIOLATIONS}: ${reason}`);
+        document.body.classList.add('ac-blurred');
+        document.getElementById('ac-blackout-curtain').classList.add('active');
+
+        if (violations >= MAX_VIOLATIONS) {
+          document.getElementById('ac-blackout-curtain').classList.remove('active');
+          document.body.classList.remove('ac-blurred');
+          showToast('Vi phạm quy chế đủ 3 lần! Hệ thống tự động khóa và nộp bài.', 'danger');
+          submitCurrentExam(true);
+          return;
+        }
+
+        document.getElementById('ac-warning-msg').textContent = `${reason}. Bạn đã vi phạm ${violations}/${MAX_VIOLATIONS} lần. Nếu đủ 3 lần bài thi sẽ tự động khóa và nộp ngay!`;
+        const wModal = document.getElementById('ac-warning-modal');
+        wModal.classList.remove('hidden');
+        wModal.classList.add('flex');
+      }
+
+      function resumeAfterWarning() {
+        document.body.classList.remove('ac-blurred');
+        document.getElementById('ac-blackout-curtain').classList.remove('active');
+        const wModal = document.getElementById('ac-warning-modal');
+        wModal.classList.add('hidden');
+        wModal.classList.remove('flex');
+      }
+
+      // Listeners chống chuyển tab, mất focus, copy/paste
+      document.addEventListener('visibilitychange', () => {
+        if (active && document.hidden) triggerViolation('Rời khỏi tab làm bài thi');
+      });
+      window.addEventListener('blur', () => {
+        if (active) triggerViolation('Mất tiêu điểm cửa sổ bài thi / Mở ứng dụng khác');
+      });
+      document.addEventListener('copy', e => {
+        if (active) { e.preventDefault(); triggerViolation('Cố tình sao chép nội dung đề thi'); }
+      });
+      document.addEventListener('contextmenu', e => {
+        if (active) e.preventDefault();
+      });
+
+      return { isLocked, openGate, hideGate, togglePledgeAll, syncPledge, enterLockedExam, stopMonitoring, resumeAfterWarning };
+    })();
+
+    // 5. PHÂN HỆ 2: HỌC BÀI 2 CỘT RENDERER
+    function renderLearningWorkspace() {
+      if (!currentExam) return;
+      document.getElementById('learnExamSelector').value = currentExam.id;
+      const leftCol = document.getElementById('learningLeftCol');
+      leftCol.innerHTML = '';
+
+      currentExam.questions.forEach((q, idx) => {
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3';
+        const optsHtml = q.type === 'short'
+          ? `<div class="text-xs font-bold text-indigo-700 bg-indigo-50 p-2.5 rounded-lg">Dạng trả lời ngắn • Đáp án chuẩn: ${q.correct}</div>`
+          : (q.options || []).map((o, oIdx) => `
+              <button type="button" onclick="inspectLearningQuestion(${idx}, ${oIdx})" class="w-full text-left px-3.5 py-2 rounded-xl border border-slate-200 hover:border-sky-400 hover:bg-sky-50 text-xs font-semibold text-slate-800 transition">
+                ${o}
+              </button>
+            `).join('');
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Câu ${idx + 1}</span>
+            <button type="button" onclick="inspectLearningQuestion(${idx}, -1)" class="text-xs font-bold text-sky-600 hover:underline">
+              Xem giải chi tiết →
+            </button>
+          </div>
+          <p class="text-sm font-semibold text-slate-900 leading-relaxed">${q.text}</p>
+          <div class="space-y-2">${optsHtml}</div>
+        `;
+        leftCol.appendChild(card);
+      });
+    }
+
+    function loadLearningExam(id) {
+      const found = savedExams.find(x => x.id === id);
+      if (found) {
+        loadExamIntoWorkspace(found);
+        renderLearningWorkspace();
+      }
+    }
+
+    function inspectLearningQuestion(qIdx, chosenOptIdx) {
+      const q = currentExam.questions[qIdx];
+      const box = document.getElementById('learningStepGuideBox');
+      const correctLabel = q.type === 'short' ? q.correct : (q.options[q.correct] || '');
+      let statusBanner = '';
+      if (chosenOptIdx >= 0 && q.type !== 'short') {
+        const isRight = chosenOptIdx === q.correct;
+        statusBanner = isRight
+          ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs">✓ Chính xác! Bạn đã chọn đúng đáp án.</div>`
+          : `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-bold text-xs">✕ Chưa chính xác. Hãy xem phân tích từng bước bên dưới:</div>`;
+      }
+
+      box.innerHTML = `
+        ${statusBanner}
+        <div class="p-4 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2">
+          <div class="text-xs font-extrabold text-sky-900 uppercase">Phân tích Câu ${qIdx + 1}</div>
+          <p class="text-xs text-slate-800 font-semibold">${q.text}</p>
+          <div class="pt-2 border-t border-sky-200/70">
+            <div class="text-xs font-bold text-emerald-700">Đáp án chuẩn: ${correctLabel}</div>
+            <p class="text-xs text-slate-700 mt-1 leading-relaxed"><strong>Lời giải từng bước:</strong> ${q.explanation || 'Áp dụng công thức và dữ kiện đề bài để suy ra đáp án chính xác.'}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    // 6. PHÂN HỆ 3: EDUMMEET LIVE (ĐĂNG NHẬP + ĐỒNG BỘ MÃ PHÒNG FIREBASE + WEBRTC MESH)
+    const EduMeetApp = (() => {
+      let currentUser = null;
+      let currentRoomCode = '';
+      let peer = null;
+      let myPeerId = '';
+      let localStream = null;
+      let micEnabled = true;
+      let camEnabled = true;
+      const connectedCalls = {};
+      let roomRef = null;
+
+      function normalizeRoomCode(raw) {
+        return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      }
+
+      function initView() {
+        try {
+          const savedUser = localStorage.getItem('edumeet_user_session_v2');
+          if (savedUser) currentUser = JSON.parse(savedUser);
+        } catch (e) {}
+
+        updateAuthUI();
+      }
+
+      function updateAuthUI() {
+        const authScreen = document.getElementById('meetAuthScreen');
+        const lobbyScreen = document.getElementById('meetLobbyScreen');
+        const activeScreen = document.getElementById('meetActiveRoomScreen');
+        const userPill = document.getElementById('meetUserHeaderPill');
+
+        if (!currentUser) {
+          authScreen.classList.remove('hidden');
+          lobbyScreen.classList.add('hidden');
+          activeScreen.classList.add('hidden');
+          userPill.classList.add('hidden');
+          return;
+        }
+
+        authScreen.classList.add('hidden');
+        userPill.classList.remove('hidden');
+        document.getElementById('meetUserDisplayName').textContent = currentUser.name;
+        document.getElementById('meetUserRoleLabel').textContent = `${currentUser.role} • ${currentUser.email}`;
+        document.getElementById('meetUserAvatar').textContent = currentUser.name.charAt(0).toUpperCase();
+
+        if (currentRoomCode) {
+          lobbyScreen.classList.add('hidden');
+          activeScreen.classList.remove('hidden');
+        } else {
+          lobbyScreen.classList.remove('hidden');
+          activeScreen.classList.add('hidden');
+        }
+      }
+
+      function handleLogin(e) {
+        e.preventDefault();
+        const name = document.getElementById('meetLoginName').value.trim();
+        const email = document.getElementById('meetLoginEmail').value.trim();
+        const roleEl = document.querySelector('input[name="meetRole"]:checked');
+        const role = roleEl ? roleEl.value : 'Thành viên';
+
+        if (!name || !email) {
+          showToast('Vui lòng nhập đầy đủ Tên hiển thị và Email/Mã định danh!', 'warning');
+          return;
+        }
+
+        currentUser = {
+          uid: 'u_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+          name,
+          email,
+          role
+        };
+        localStorage.setItem('edumeet_user_session_v2', JSON.stringify(currentUser));
+        updateAuthUI();
+        showToast(`Chào mừng ${name} đăng nhập vào EduMeet!`, 'success');
+      }
+
+      function loginWithFirebaseGoogle() {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        firebase.auth().signInWithPopup(provider)
+          .then(res => {
+            const u = res.user;
+            currentUser = {
+              uid: u.uid,
+              name: u.displayName || 'Thành viên Google',
+              email: u.email || 'google-user',
+              role: 'Thành viên xác thực'
+            };
+            localStorage.setItem('edumeet_user_session_v2', JSON.stringify(currentUser));
+            updateAuthUI();
+            showToast(`Đăng nhập Google thành công: ${currentUser.name}`, 'success');
+          })
+          .catch(() => {
+            showToast('Hãy sử dụng biểu mẫu đăng nhập trực tiếp phía trên để vào Meet ngay.', 'info');
+          });
+      }
+
+      function logout() {
+        if (currentRoomCode) leaveRoom();
+        currentUser = null;
+        localStorage.removeItem('edumeet_user_session_v2');
+        updateAuthUI();
+        showToast('Đã đăng xuất khỏi EduMeet.', 'info');
+      }
+
+      async function prepareLocalMedia() {
+        if (localStream) return localStream;
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          document.getElementById('meetLocalVideo').srcObject = localStream;
+          document.getElementById('meetLocalFallback').classList.add('hidden');
+        } catch (err) {
+          document.getElementById('meetLocalFallback').classList.remove('hidden');
+          document.getElementById('meetLocalFallback').classList.add('flex');
+          showToast('Không truy cập được Camera/Mic, bạn vẫn tham gia phòng ở chế độ nghe & chat.', 'warning');
+        }
+        return localStream;
+      }
+
+      // Tạo phòng mới công khai trên Firebase Realtime Database theo mã chuẩn hóa
+      async function createRoom() {
+        if (!currentUser) return updateAuthUI();
+        const rawCustom = document.getElementById('meetCustomRoomCode').value;
+        const code = normalizeRoomCode(rawCustom) || ('MEET' + Math.random().toString(36).substring(2, 6).toUpperCase());
+        const roomName = document.getElementById('meetNewRoomName').value.trim() || `Phòng họp ${code}`;
+
+        await prepareLocalMedia();
+
+        // Ghi metadata phòng lên Firebase để mọi người nhập mã đều thấy chung 1 phòng
+        await rtdb.ref(`edumeet_rooms/${code}/meta`).set({
+          code,
+          title: roomName,
+          hostUid: currentUser.uid,
+          hostName: currentUser.name,
+          isOpenForAll: true,
+          createdAt: Date.now()
+        });
+
+        enterSharedRoom(code, roomName, currentUser.name);
+      }
+
+      // SỬA LỖI NHẬP MÃ BỊ TÁCH PHÒNG RIÊNG: Kiểm tra và nối thẳng vào đúng node `edumeet_rooms/${code}` của chủ phòng
+      async function joinRoomByCode() {
+        if (!currentUser) return updateAuthUI();
+        const code = normalizeRoomCode(document.getElementById('meetJoinCodeInput').value);
+        if (!code) {
+          showToast('Vui lòng nhập mã phòng họp do chủ phòng chia sẻ!', 'warning');
+          return;
+        }
+
+        showToast(`Đang kết nối vào phòng ${code}...`, 'info');
+        const snap = await rtdb.ref(`edumeet_rooms/${code}/meta`).once('value');
+        const meta = snap.val();
+
+        if (!meta) {
+          showToast(`Không tìm thấy phòng có mã "${code}". Vui lòng kiểm tra lại mã từ chủ phòng!`, 'danger');
+          return;
+        }
+
+        await prepareLocalMedia();
+        enterSharedRoom(code, meta.title || `Phòng họp ${code}`, meta.hostName || 'Chủ phòng');
+      }
+
+      function enterSharedRoom(code, title, hostName) {
+        currentRoomCode = code;
+        updateAuthUI();
+
+        document.getElementById('meetActiveRoomTitle').textContent = title;
+        document.getElementById('meetHostNameLabel').textContent = hostName;
+        document.getElementById('meetActiveRoomCodeDisplay').textContent = code;
+        document.getElementById('meetLocalTileName').textContent = `${currentUser.name} (Bạn)`;
+
+        // Khởi tạo PeerJS với ID duy nhất cho thiết bị này và đăng ký vào danh sách thành viên chung của phòng `code`
+        peer = new Peer();
+        peer.on('open', id => {
+          myPeerId = id;
+          roomRef = rtdb.ref(`edumeet_rooms/${code}`);
+
+          const myMemberRef = roomRef.child(`members/${myPeerId}`);
+          myMemberRef.set({
+            peerId: myPeerId,
+            uid: currentUser.uid,
+            name: currentUser.name,
+            role: currentUser.role,
+            joinedAt: Date.now()
+          });
+          myMemberRef.onDisconnect().remove();
+
+          // Lắng nghe cuộc gọi WebRTC đến từ các thành viên khác trong cùng phòng
+          peer.on('call', call => {
+            call.answer(localStream || undefined);
+            call.on('stream', remoteStream => {
+              attachRemoteVideo(call.peer, remoteStream);
+            });
+            connectedCalls[call.peer] = call;
+          });
+
+          // Đồng bộ danh sách thành viên chung trong phòng & tự động gọi kết nối WebRTC 2 chiều
+          roomRef.child('members').on('value', snapshot => {
+            const membersObj = snapshot.val() || {};
+            const membersList = Object.values(membersObj);
+            renderParticipantsList(membersList);
+
+            // Xóa video của người đã thoát
+            Object.keys(connectedCalls).forEach(pid => {
+              if (!membersObj[pid]) {
+                removeRemoteVideo(pid);
+                delete connectedCalls[pid];
+              }
+            });
+
+            // Kết nối tới mọi thành viên khác trong cùng mã phòng
+            membersList.forEach(m => {
+              if (m.peerId !== myPeerId && !connectedCalls[m.peerId]) {
+                if (localStream) {
+                  const call = peer.call(m.peerId, localStream);
+                  if (call) {
+                    call.on('stream', remoteStream => {
+                      attachRemoteVideo(m.peerId, remoteStream, m.name);
+                    });
+                    connectedCalls[m.peerId] = call;
+                  }
+                }
+              }
+            });
+          });
+
+          // Đồng bộ tin nhắn chat chung trong phòng
+          roomRef.child('messages').limitToLast(50).on('value', snapshot => {
+            const msgs = Object.values(snapshot.val() || {});
+            renderRoomChat(msgs);
+          });
+        });
+
+        showToast(`Đã vào chung phòng họp ${code}!`, 'success');
+      }
+
+      function attachRemoteVideo(peerId, stream, displayName = 'Thành viên') {
+        const grid = document.getElementById('meetVideoGrid');
+        let tile = document.getElementById(`tile_${peerId}`);
+        if (!tile) {
+          tile = document.createElement('div');
+          tile.id = `tile_${peerId}`;
+          tile.className = 'meet-video-tile';
+          tile.innerHTML = `
+            <video autoplay playsinline></video>
+            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-bold flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              <span>${displayName}</span>
+            </div>
+          `;
+          grid.appendChild(tile);
+        }
+        const vid = tile.querySelector('video');
+        if (vid.srcObject !== stream) vid.srcObject = stream;
+      }
+
+      function removeRemoteVideo(peerId) {
+        const tile = document.getElementById(`tile_${peerId}`);
+        if (tile) tile.remove();
+      }
+
+      function renderParticipantsList(members) {
+        document.getElementById('meetParticipantCount').textContent = members.length;
+        const list = document.getElementById('meetParticipantsList');
+        list.innerHTML = members.map(m => `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800">
+            <span class="font-bold text-slate-200 truncate">${m.name} ${m.peerId === myPeerId ? '(Bạn)' : ''}</span>
+            <span class="text-[10px] text-emerald-400 font-semibold shrink-0">${m.role || 'Online'}</span>
+          </div>
+        `).join('');
+      }
+
+      function sendChatMessage(e) {
+        e.preventDefault();
+        const input = document.getElementById('meetChatInput');
+        const text = input.value.trim();
+        if (!text || !roomRef || !currentUser) return;
+        roomRef.child('messages').push({
+          sender: currentUser.name,
+          text,
+          time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+        });
+        input.value = '';
+      }
+
+      function renderRoomChat(msgs) {
+        const box = document.getElementById('meetChatMessages');
+        box.innerHTML = msgs.map(m => `
+          <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+            <div class="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
+              <strong class="text-emerald-400">${m.sender}</strong>
+              <span>${m.time || ''}</span>
+            </div>
+            <p class="text-slate-200 break-words">${m.text}</p>
+          </div>
+        `).join('');
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function copyRoomCode() {
+        if (!currentRoomCode) return;
+        navigator.clipboard.writeText(currentRoomCode);
+        showToast(`Đã sao chép mã phòng: ${currentRoomCode}. Gửi mã này cho mọi người để vào chung phòng!`, 'success');
+      }
+
+      function toggleMic() {
+        if (!localStream) return;
+        micEnabled = !micEnabled;
+        localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+        document.getElementById('meetBtnToggleMic').innerHTML = micEnabled
+          ? '<i class="fa-solid fa-microphone text-emerald-400"></i> <span>Tắt Mic</span>'
+          : '<i class="fa-solid fa-microphone-slash text-rose-400"></i> <span>Bật Mic</span>';
+      }
+
+      function toggleCam() {
+        if (!localStream) return;
+        camEnabled = !camEnabled;
+        localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
+        document.getElementById('meetBtnToggleCam').innerHTML = camEnabled
+          ? '<i class="fa-solid fa-video text-emerald-400"></i> <span>Tắt Cam</span>'
+          : '<i class="fa-solid fa-video-slash text-rose-400"></i> <span>Bật Cam</span>';
+      }
+
+      async function shareScreen() {
+        try {
+          const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          const screenTrack = screenStream.getVideoTracks()[0];
+          document.getElementById('meetLocalVideo').srcObject = screenStream;
+          Object.values(connectedCalls).forEach(call => {
+            const sender = call.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+            if (sender) sender.replaceTrack(screenTrack);
+          });
+          screenTrack.onended = () => {
+            if (localStream) {
+              document.getElementById('meetLocalVideo').srcObject = localStream;
+              const camTrack = localStream.getVideoTracks()[0];
+              Object.values(connectedCalls).forEach(call => {
+                const sender = call.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                if (sender && camTrack) sender.replaceTrack(camTrack);
+              });
+            }
+          };
+          showToast('Đang chia sẻ màn hình cho cả phòng!', 'success');
+        } catch (e) {
+          showToast('Đã hủy chia sẻ màn hình.', 'info');
+        }
+      }
+
+      function leaveRoom() {
+        if (roomRef && myPeerId) {
+          roomRef.child(`members/${myPeerId}`).remove();
+          roomRef.child('members').off();
+          roomRef.child('messages').off();
+        }
+        if (peer) { peer.destroy(); peer = null; }
+        Object.keys(connectedCalls).forEach(k => { removeRemoteVideo(k); delete connectedCalls[k]; });
+        currentRoomCode = '';
+        updateAuthUI();
+        showToast('Bạn đã rời khỏi phòng họp.', 'info');
+      }
+
+      return { initView, handleLogin, loginWithFirebaseGoogle, logout, createRoom, joinRoomByCode, copyRoomCode, toggleMic, toggleCam, shareScreen, sendChatMessage, leaveRoom };
+    })();
+
+    // BOOTSTRAP
+    window.addEventListener('DOMContentLoaded', () => {
+      initExamsStorage();
+    });
+  </script>
+</body>
+</html>
